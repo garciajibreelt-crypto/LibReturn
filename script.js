@@ -751,7 +751,7 @@ function borrowForm() {
             return !term || [book.id, book.title, book.author].some(function (value) {
                 return String(value || "").toLowerCase().includes(term);
             });
-        }).slice(0, 12);
+        });
 
         if (!matches.length) {
             results.innerHTML = '<div class="book-result-empty">No matching books found.</div>';
