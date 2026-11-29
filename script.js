@@ -31,8 +31,7 @@ function daysBetween(laterDateStr, earlierDateStr) {
 
 function getInitialBooks() {
     var base = getRealToday();
-    return [
-                {
+    return [{
             id: "B001",
             title: "Data Structures and Algorithms in C",
             author: "Reema Thareja",
@@ -217,8 +216,7 @@ function getInitialBooks() {
 }
 
 function getInitialQueue() {
-    return [
-        {
+    return [{
             name: "Ralph Dominic Sorral",
             book: "Data Structures and Algorithm Analysis in Java",
             priority: "Regular",
@@ -260,7 +258,7 @@ function currentDate() {
 }
 
 function addLog(text) {
-    recentLogs.unshift(text);
+    recentLogs.unshift({ text: text, date: currentDate() });
     if (recentLogs.length > 6) {
         recentLogs.pop();
     }
@@ -333,12 +331,12 @@ function sortByDueDate(list) {
 function updateOverdueBook() {
     var refDate = currentDate();
     var prevMap = {};
-    overdueQueue.forEach(function (entry) {
+    overdueQueue.forEach(function(entry) {
         prevMap[entry.bookId] = entry;
     });
 
     var nextOverdueQueue = [];
-    books.forEach(function (book) {
+    books.forEach(function(book) {
         if (book.status === "Borrowed" || book.status === "Overdue") {
             if (book.due && book.due < refDate) {
                 book.status = "Overdue";
@@ -360,7 +358,7 @@ function updateOverdueBook() {
         }
     });
 
-    nextOverdueQueue.sort(function (a, b) {
+    nextOverdueQueue.sort(function(a, b) {
         return a.enqueuedAt - b.enqueuedAt;
     });
     overdueQueue = nextOverdueQueue;
@@ -381,7 +379,7 @@ function fine(book) {
 // PRIORITY QUEUE FOR WAITING LIST (FACULTY > REGULAR, THEN FIFO)
 // ============================================================================
 function sortPriorityQueue(list) {
-    return list.slice().sort(function (a, b) {
+    return list.slice().sort(function(a, b) {
         var pA = a.priority === "Faculty" ? 0 : 1;
         var pB = b.priority === "Faculty" ? 0 : 1;
         if (pA !== pB) return pA - pB;
@@ -390,7 +388,7 @@ function sortPriorityQueue(list) {
 }
 
 function total(status) {
-    return books.filter(function (book) {
+    return books.filter(function(book) {
         return book.status === status;
     }).length;
 }
@@ -428,7 +426,7 @@ function message(text) {
     box.textContent = text;
     box.classList.add("show");
     clearTimeout(box._timer);
-    box._timer = setTimeout(function () {
+    box._timer = setTimeout(function() {
         box.classList.remove("show");
     }, 3400);
 }
@@ -489,6 +487,39 @@ function openPage(page) {
     if (page === "reports") reportsPage();
 }
 
+function escapeActivityText(value) {
+    return String(value || "").replace(/[&<>"']/g, function (char) {
+        return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char];
+    });
+}
+
+function renderActivityDetail(detail, returned, queued) {
+    var text = String(detail || "");
+    var match, name = "", category = "", book = "", extra = "";
+    if (queued) {
+        match = text.match(/^(.+?)\s+\((Faculty|Regular|Regular Student)\)\s+queued for unavailable book\s+(.+)$/i);
+        if (match) { name = match[1]; category = match[2]; book = match[3]; }
+    } else if (returned) {
+        match = text.match(/^(.+?)\s+returned\s+(.+?)(?:\s+\((On time|.+? late.*?)\))?$/i);
+        if (match) { name = match[1]; book = match[2]; extra = match[3] || "Returned"; }
+    } else {
+        match = text.match(/^(.+?)\s+\((Faculty|Regular|Regular Student)\)\s+borrowed\s+(.+?)\s+—\s+Due\s+(.+)$/i);
+        if (match) { name = match[1]; category = match[2]; book = match[3]; extra = match[4]; }
+    }
+    if (!match) return `<p class="activity-description">${escapeActivityText(text)}</p>`;
+    var categoryHtml = category ? `<span class="activity-category ${/faculty/i.test(category) ? "is-faculty" : "is-student"}">${escapeActivityText(category === "Regular" ? "Regular Student" : category)}</span>` : "";
+    var metaHtml = returned
+        ? `<span class="activity-state is-returned">${escapeActivityText(extra || "Returned")}</span>`
+        : queued
+            ? `<span class="activity-state is-waiting">Waiting for availability</span>`
+            : `<span class="activity-state is-due"><span class="mini-calendar">▣</span><span><small>DUE DATE</small><b>${escapeActivityText(extra)}</b></span></span>`;
+    return `<div class="activity-detail">
+        <div class="activity-person-line"><span class="activity-person">${escapeActivityText(name)}</span>${categoryHtml}</div>
+        <div class="activity-book-line"><span class="activity-book-mark">▤</span><span>${escapeActivityText(book)}</span></div>
+        <div class="activity-extra-line">${metaHtml}</div>
+    </div>`;
+}
+
 function dashboard() {
     var activeBorrowed = sortByDueDate(books.filter(function (book) {
         return book.status === "Borrowed" || book.status === "Overdue";
@@ -514,22 +545,46 @@ function dashboard() {
     </div>
 
     <div class="dashboard-grid">
-        <div class="panel">
-            <h2>Recent Activity</h2>
+        <div class="panel recent-activity-panel">
+            <div class="recent-activity-heading"><div><h2>Recent Activity</h2><p>Latest borrowing, returns, and queue updates</p></div><span class="activity-count">${recentLogs.length} updates</span></div>
+            <div class="activity-list">
             ${recentLogs.map(function (entry) {
-                return `<p class="activity"><span>${entry}</span></p>`;
+                var detail = typeof entry === "string" ? entry : (entry.text || "");
+                var stamp = typeof entry === "string" ? "Previous activity" : (entry.date || "Recently");
+                var returned = /returned/i.test(detail);
+                var queued = /queued|waiting/i.test(detail);
+                var kind = returned ? "activity-return" : (queued ? "activity-wait" : "activity-borrow");
+                var label = returned ? "RETURNED" : (queued ? "WAITING LIST" : "BORROWED");
+                var icon = returned ? "↩" : (queued ? "◷" : "↗");
+                var activityTitle = returned ? "Book successfully returned" : (queued ? "Added to waiting queue" : "Book borrowing recorded");
+                var parsed = renderActivityDetail(detail, returned, queued);
+                return `<article class="activity-item ${kind}">
+                    <span class="activity-icon">${icon}</span>
+                    <div class="activity-copy">
+                        <div class="activity-meta"><span class="activity-type">${label}</span><time><span class="activity-time-dot"></span>${stamp}</time></div>
+                        <strong class="activity-title">${activityTitle}</strong>
+                        ${parsed}
+                    </div>
+                </article>`;
             }).join("")}
-        </div>
-        <div class="panel">
-            <h2>Circulation Report</h2>
-            <div class="donut"
-                style="${donutStyle(overdue)}" role="img"
-                aria-label="Circulation report: ${total("Borrowed")} borrowed, ${returnedCount} returned, ${overdue.length} overdue">
             </div>
-            <div class="legend">
-                <p>Borrowed <b>${total("Borrowed")}</b></p>
-                <p>Returned <b>${returnedCount}</b></p>
-                <p>Overdue <b>${overdue.length}</b></p>
+        </div>
+        <div class="panel circulation-panel">
+            <div class="circulation-heading">
+                <div><h2>Circulation Report</h2><p>Overview of book circulation status</p></div>
+                <span class="report-period">ALL TIME</span>
+            </div>
+            <div class="circulation-chart-wrap">
+                <div class="donut circulation-donut"
+                    style="${donutStyle(overdue)}" role="img"
+                    aria-label="Circulation report: ${total("Borrowed")} borrowed, ${returnedCount} returned, ${overdue.length} overdue">
+                    <div class="donut-center"><strong>${total("Borrowed") + returnedCount + overdue.length}</strong><span>Total records</span></div>
+                </div>
+            </div>
+            <div class="legend circulation-legend" aria-label="Circulation breakdown">
+                <div class="legend-row legend-borrowed"><span class="legend-label"><i></i><span>Borrowed</span></span><strong>${total("Borrowed")}</strong><small>Currently on loan</small></div>
+                <div class="legend-row legend-returned"><span class="legend-label"><i></i><span>Returned</span></span><strong>${returnedCount}</strong><small>Completed returns</small></div>
+                <div class="legend-row legend-overdue"><span class="legend-label"><i></i><span>Overdue</span></span><strong>${overdue.length}</strong><small>Past due date</small></div>
             </div>
         </div>
     </div>
@@ -555,13 +610,9 @@ function activeHeapRows(list) {
                     <td>#${idx + 1}</td>
                     <td><strong>${book.title}</strong><br><small>${book.id}</small></td>
                     <td>${book.student}</td>
-                    <td><span class="status ${badgeClass}">${book.priority || "Regular"}</span></td>
-                    <td>${book.due}</td>
-                    <td>
-                        <span class="status ${book.status.toLowerCase()}">
-                            ${book.status}${book.status === "Overdue" ? " · " + lateDays(book) + "d (₱" + amount + ")" : ""}
-                        </span>
-                    </td>
+                    <td><span class="status ${badgeClass}">${book.priority === "Faculty" ? "Faculty" : "Regular Student"}</span></td>
+                    <td><div class="due-date-card ${book.status === "Overdue" ? "is-late" : "is-on-time"}"><span class="due-date-icon">▣</span><span><small>RETURN BY</small><strong>${book.due || "Not set"}</strong></span></div></td>
+                    <td><div class="fine-status-card ${book.status === "Overdue" ? "fine-late" : "fine-clear"}"><span class="fine-status-icon">${book.status === "Overdue" ? "!" : "✓"}</span><span><strong>${book.status === "Overdue" ? "Overdue" : "On time"}</strong><small>${book.status === "Overdue" ? lateDays(book) + " day(s) late · ₱" + amount : "No fine · ₱0.00"}</small></span></div></td>
                     <td><button class="small-button return" data-id="${book.id}">Return</button></td>
                 </tr>`;
                 }).join("")}
@@ -574,6 +625,7 @@ function activeHeapRows(list) {
 // BOOKS CATALOG & SEARCH BY TITLE OR ID (NO UGLY PROMPT ADDING)
 // ============================================================================
 var bookSearchTerm = "";
+var preselectedBorrowBookId = "";
 
 function bookList() {
     var search = bookSearchTerm.toLowerCase();
@@ -603,7 +655,7 @@ function bookList() {
         </div>
     </div>
     <div class="panel table-box">
-        <table>
+        <table class="books-table">
             <tr><th>ID</th><th>Title</th><th>Author</th><th>Status</th><th>Borrower &amp; Due Date</th><th>Action</th></tr>
             ${result.map(function (book) {
                 return `<tr>
@@ -633,13 +685,10 @@ function bookList() {
 
     document.querySelectorAll(".go-borrow").forEach(function (btn) {
         btn.onclick = function () {
+            // Carry the clicked catalog book into the Borrow Book page.
+            // borrowForm() will select it after its searchable picker is created.
+            preselectedBorrowBookId = btn.dataset.id || "";
             openPage("borrow");
-            var chosen = books.find(function (b) { return b.id === btn.dataset.id; });
-            var borrowInput = document.getElementById("bookSearchInput");
-            if (chosen && borrowInput) {
-                borrowInput.value = chosen.id + " - " + chosen.title;
-                borrowInput.dispatchEvent(new Event("input"));
-            }
         };
     });
 
@@ -655,77 +704,154 @@ function bookList() {
 function borrowForm() {
     content.innerHTML = `
         <div class="heading">
-            <div>
-                <h1>Borrow Book</h1>
-            </div>
+            <div><h1>Borrow Book</h1><p>Select a book to borrow or join its waiting list.</p></div>
             ${dateToolbarHtml()}
         </div>
-        <div class="panel form-panel">
+        <div class="panel form-panel borrow-panel">
             <form id="borrowForm">
-                <label for="bookSearchInput">Book Title or ID</label>
-                <input
-                    id="bookSearchInput"
-                    list="booksDatalist"
-                    placeholder="Type book title or ID (e.g., B001 or Algorithms)..."
-                    autocomplete="off"
-                    required
-                />
-                <datalist id="booksDatalist">
-                    ${books.map(function (book) {
-                        return `<option value="${book.id} - ${book.title}"></option>`;
-
-                    }).join("")}
-                </datalist>
-                <input type="hidden" id="borrowBook" />
+                <label for="borrowBookSearch">Search or Select Book</label>
+                <div class="borrow-book-picker">
+                    <div class="borrow-search-wrap"><span class="search-symbol">⌕</span><input id="borrowBookSearch" type="search" placeholder="Search or select a book by title, ID, or author..." autocomplete="off" aria-controls="borrowBookResults" aria-expanded="false" role="combobox" aria-autocomplete="list"></div>
+                    <div id="borrowBookResults" class="borrow-book-results" role="listbox" hidden></div>
+                </div>
+                <input type="hidden" id="borrowBook" required />
+                <div id="selectedBookInfo" class="selected-book-info">
+                    <span class="muted">Book details and availability will appear here.</span>
+                </div>
 
                 <label for="studentName">Borrower's Name</label>
                 <input id="studentName" placeholder="Enter borrower's full name" required>
 
-                <label for="borrowerPriority">Borrower Priority</label>
-                <select id="borrowerPriority">
-                    <option value="Regular">Regular (Student)</option>
-                    <option value="Faculty">Faculty</option>
-                </select>
+                <div class="category-field">
+                    <label for="borrowerPriority">Borrower Category</label>
+                    <select id="borrowerPriority" class="student-selected" required>
+                        <option value="Regular">Regular Student</option>
+                        <option value="Faculty">Faculty</option>
+                    </select>
+                    <div class="category-key"><span class="key-faculty"><i></i> Faculty · First priority</span><span class="key-student"><i></i> Regular Student</span></div>
+                   
+                </div>
 
-                <button class="button" id="borrowSubmitBtn" type="submit">Submit Request</button>
+                <button class="button" id="borrowSubmitBtn" type="submit" disabled>Select a Book First</button>
             </form>
         </div>
     `;
     bindDateToolbar();
 
-    var searchInput = document.getElementById("bookSearchInput");
     var hiddenId = document.getElementById("borrowBook");
     var submitBtn = document.getElementById("borrowSubmitBtn");
+    var info = document.getElementById("selectedBookInfo");
+    var searchField = document.getElementById("borrowBookSearch");
+    var results = document.getElementById("borrowBookResults");
+    var selectedBookId = "";
 
-    function syncSelectedBook() {
-        var val = searchInput.value.trim().toLowerCase();
-        var matched = books.find(function (b) {
-            var formatted = (b.id + " - " + b.title).toLowerCase();
+    function renderBookResults() {
+        var term = searchField.value.trim().toLowerCase();
+        var matches = books.filter(function (book) {
+            return !term || [book.id, book.title, book.author].some(function (value) {
+                return String(value || "").toLowerCase().includes(term);
+            });
+        }).slice(0, 12);
 
-            return (
-                formatted === val ||
-                b.id.toLowerCase() === val ||
-                b.title.toLowerCase() === val ||
-                (val.length >= 3 && b.title.toLowerCase().includes(val))
-            );
-        });
-
-        if (matched) {
-            hiddenId.value = matched.id;
-            submitBtn.textContent = matched.status === "Available"
-                ? "Borrow Book (Due in 7 Days)"
-                : "Add to Priority Waiting List";
+        if (!matches.length) {
+            results.innerHTML = '<div class="book-result-empty">No matching books found.</div>';
         } else {
-            hiddenId.value = "";
-            submitBtn.textContent = "Submit Request";
+            results.innerHTML = matches.map(function (book) {
+                var available = book.status === "Available";
+                return `<button type="button" class="book-result-option" role="option" data-book-id="${book.id}">
+                    <span class="book-result-main"><strong>${book.title}</strong><small>${book.id} · ${book.author}</small></span>
+                    <span class="book-result-status ${available ? "is-available" : "is-borrowed"}">${available ? "Available" : "Borrowed"}</span>
+                </button>`;
+            }).join("");
         }
+        results.hidden = false;
+        searchField.setAttribute("aria-expanded", "true");
     }
 
-    searchInput.oninput = syncSelectedBook;
-    searchInput.onchange = syncSelectedBook;
+    function syncSelectedBook() {
+        var matched = books.find(function (b) { return b.id === selectedBookId; });
+        hiddenId.value = matched ? matched.id : "";
+        submitBtn.disabled = !matched;
+        if (!matched) {
+            submitBtn.textContent = "Select a Book First";
+            info.innerHTML = '<span class="muted">Book details and availability will appear here.</span>';
+            return;
+        }
 
+        var waiting = sortPriorityQueue(queue).filter(function (q) {
+            return q.book.toLowerCase() === matched.title.toLowerCase();
+        });
+        var statusClass = matched.status === "Available" ? "available" : "borrowed";
+        info.innerHTML = `
+            <div class="selected-book-top">
+                <div><strong>${matched.title}</strong><small>${matched.id} · ${matched.author}</small></div>
+                <span class="status ${statusClass}">${matched.status}</span>
+            </div>
+            ${matched.status !== "Available"
+                ? `<p>Currently borrowed by <strong>${matched.student || "another borrower"}</strong>. Your request will be added to the waiting list.</p>`
+                : `<p>This book is available. The borrower will have 7 days before the due date.</p>`}
+            <p class="waiting-count">${waiting.length} request(s) currently waiting for this book</p>
+        `;
+        submitBtn.textContent = matched.status === "Available"
+            ? "Borrow Book (Due in 7 Days)"
+            : "Join Waiting List";
+    }
+
+    searchField.onfocus = renderBookResults;
+    searchField.oninput = function () {
+        selectedBookId = "";
+        hiddenId.value = "";
+        syncSelectedBook();
+        renderBookResults();
+    };
+    function selectBookById(bookId) {
+        var chosen = books.find(function (book) { return book.id === bookId; });
+        if (!chosen) return false;
+        selectedBookId = chosen.id;
+        searchField.value = chosen.title + " — " + chosen.id;
+        hiddenId.value = chosen.id;
+        results.hidden = true;
+        searchField.setAttribute("aria-expanded", "false");
+        syncSelectedBook();
+        return true;
+    }
+
+    results.onclick = function (event) {
+        var option = event.target.closest("[data-book-id]");
+        if (!option) return;
+        selectBookById(option.getAttribute("data-book-id"));
+    };
+    searchField.onkeydown = function (event) {
+        if (event.key === "Escape") {
+            results.hidden = true;
+            searchField.setAttribute("aria-expanded", "false");
+        }
+        if (event.key === "Enter" && !results.hidden) {
+            var first = results.querySelector("[data-book-id]");
+            if (first) { event.preventDefault(); first.click(); }
+        }
+    };
+    document.addEventListener("click", function (event) {
+        if (!event.target.closest(".borrow-book-picker")) {
+            results.hidden = true;
+            searchField.setAttribute("aria-expanded", "false");
+        }
+    });
+    var categorySelect = document.getElementById("borrowerPriority");
+    categorySelect.onchange = function () {
+        categorySelect.classList.toggle("faculty-selected", categorySelect.value === "Faculty");
+        categorySelect.classList.toggle("student-selected", categorySelect.value !== "Faculty");
+    };
     var form = document.getElementById("borrowForm");
     if (form) form.onsubmit = borrow;
+
+    // If the user arrived here by clicking Borrow in the Books catalog,
+    // preselect that exact book in the combined search/select control.
+    if (preselectedBorrowBookId) {
+        var requestedId = preselectedBorrowBookId;
+        preselectedBorrowBookId = "";
+        selectBookById(requestedId);
+    }
 }
 
 
@@ -779,11 +905,16 @@ function returnsPage() {
 
     content.innerHTML = `
         <div class="heading">
-            <div><h1>Returns &amp; Overdue Queue</h1></div>
+            <div><h1>Returns &amp; Overdue Queue</h1><p>Track active loans, overdue balances, and priority hand-offs.</p></div>
             ${dateToolbarHtml()}
         </div>
+        <div class="return-category-strip">
+            <div class="return-category faculty-return"><span class="category-icon">F</span><div><strong>Faculty borrowers</strong><small>Priority category</small></div><b>${books.filter(function (b) { return b.status !== "Available" && b.priority === "Faculty"; }).length}</b></div>
+            <div class="return-category student-return"><span class="category-icon">S</span><div><strong>Regular student borrowers</strong><small>Standard category</small></div><b>${books.filter(function (b) { return b.status !== "Available" && b.priority !== "Faculty"; }).length}</b></div>
+        </div>
         <div class="panel table-box">
-            <table>
+            <div class="panel-heading-row"><div><h2>Active Borrowed Books</h2><p class="table-subtitle">Review due dates, overdue fines, and the next person in line before processing a return.</p></div><span class="count-pill">${borrowed.length} active</span></div>
+            <table class="returns-table">
                 <tr><th>Book</th><th>Borrower</th><th>Priority</th><th>Due Date</th><th>Late / Fine (₱5/day)</th><th>Next Waiting (Faculty &gt; Regular)</th><th>Action</th></tr>
                 ${borrowed.map(function (book) {
                     var days = lateDays(book);
@@ -793,17 +924,18 @@ function returnsPage() {
                     });
                     var badgeClass = book.priority === "Faculty" ? "faculty-badge" : "regular-badge";
                     return `<tr>
-                    <td><strong>${book.title}</strong><br><small>${book.id}</small></td>
-                    <td>${book.student}</td>
-                    <td><span class="status ${badgeClass}">${book.priority || "Regular"}</span></td>
-                    <td>${book.due}</td>
+                    <td><div class="loan-book-cell"><strong>${book.title}</strong><small>${book.id}</small></div></td>
+                    <td><div class="loan-borrower-cell"><strong>${book.student}</strong><small>Current borrower</small></div></td>
+                    <td><span class="status ${badgeClass}">${book.priority === "Faculty" ? "Faculty" : "Regular Student"}</span></td>
+                    <td><div class="due-date-card ${book.status === "Overdue" ? "is-late" : "is-on-time"}"><span class="due-date-icon">▣</span><span><small>RETURN BY</small><strong>${book.due}</strong></span></div></td>
                     <td>
-                        <span class="status ${book.status.toLowerCase()}">
-                            ${book.status === "Overdue" ? days + " day(s) · ₱" + amount : "On Time · ₱0"}
-                        </span>
+                        <div class="fine-status-card ${book.status === "Overdue" ? "fine-late" : "fine-clear"}">
+                            <span class="fine-status-icon">${book.status === "Overdue" ? "!" : "✓"}</span>
+                            <span><strong>${book.status === "Overdue" ? "Overdue" : "On time"}</strong><small>${book.status === "Overdue" ? days + " day(s) late · ₱" + amount : "No fine · ₱0.00"}</small></span>
+                        </div>
                     </td>
-                    <td>${nextWait ? `<strong>${nextWait.name}</strong> <small>(${nextWait.priority})</small>` : "<span class='muted'>None</span>"}</td>
-                    <td><button class="small-button return" data-id="${book.id}">Return &amp; Settle</button></td>
+                    <td>${nextWait ? `<strong>${nextWait.name}</strong><br><span class="status ${nextWait.priority === "Faculty" ? "faculty-badge" : "regular-badge"}">${nextWait.priority === "Faculty" ? "Faculty" : "Regular Student"}</span>` : "<span class='muted'>No one waiting</span>"}</td>
+                    <td class="return-action-cell"><button class="small-button return return-action-button" data-id="${book.id}">Return &amp; Settle</button></td>
                     </tr>`;
                 }).join("") || `<tr><td colspan="7" class="muted">No borrowed or overdue books to return.</td></tr>`}
             </table>
@@ -838,20 +970,23 @@ function returnButtons() {
             returnedCount++;
             totalPenaltiesSettled += amount;
 
-            // Check Priority Queue for next waiting borrower (Faculty > Regular)
-            var orderedQueue = sortPriorityQueue(queue);
-            var nextIdx = orderedQueue.findIndex(function (q) {
+            // Assign the returned copy to the highest-priority request for THIS book.
+            // Faculty comes first; requests of the same type remain FIFO.
+            var nextItem = sortPriorityQueue(queue.filter(function (q) {
                 return q.book.toLowerCase() === bookTitle.toLowerCase();
-            });
+            }))[0];
 
             var nextBorrowerMsg = "";
-            if (nextIdx !== -1) {
-                var nextItem = orderedQueue[nextIdx];
-                nextBorrowerMsg = " Next in Priority Queue: " + nextItem.name + " (" + nextItem.priority + ").";
-                // Remove dequeued borrower from waiting queue
+            if (nextItem) {
                 queue = queue.filter(function (q) {
-                    return !(q.name === nextItem.name && q.book === nextItem.book && q.addedOrder === nextItem.addedOrder);
+                    return q.addedOrder !== nextItem.addedOrder;
                 });
+                var newDue = addDays(currentDate(), 7);
+                book.status = "Borrowed";
+                book.student = nextItem.name;
+                book.priority = nextItem.priority;
+                book.due = newDue;
+                nextBorrowerMsg = " Automatically assigned to " + nextItem.name + " (" + nextItem.priority + "), due " + newDue + ".";
             }
 
             addLog(
@@ -863,7 +998,7 @@ function returnButtons() {
 
             var summaryText = amount > 0
                 ? 'Returned "' + bookTitle + '" — Overdue penalty settled: ₱' + amount + '.' + nextBorrowerMsg
-                : 'Returned "' + bookTitle + '" — Book is now Available.' + nextBorrowerMsg;
+                : 'Returned "' + bookTitle + '"' + (nextItem ? ' — next waiting borrower has been assigned the book.' : ' — Book is now Available.') + nextBorrowerMsg;
 
             message(summaryText);
             openPage(currentPage);
@@ -885,21 +1020,36 @@ function queuePage() {
             <button class="button" id="goBorrowFromQueue" type="button">+ New Borrow / Waitlist Request</button>
         </div>
 
+        <div class="queue-summary">
+            <div class="queue-category faculty-category">
+                <span class="category-icon">F</span>
+                <div class="category-copy"><strong>Faculty Requests</strong><small>Served first · First come, first served within category</small></div>
+                <b class="category-total">${queue.filter(function (q) { return q.priority === "Faculty"; }).length}</b>
+            </div>
+            <div class="queue-category regular-category">
+                <span class="category-icon">S</span>
+                <div class="category-copy"><strong>Regular Student Requests</strong><small>Served after faculty · First come, first served</small></div>
+                <b class="category-total">${queue.filter(function (q) { return q.priority !== "Faculty"; }).length}</b>
+            </div>
+        </div>
+
         <div class="panel table-box">
-            <h2>Prioritized Waiting Queue (${prioritized.length})</h2>
-            <table>
-                <tr><th>Order</th><th>Borrower</th><th>Requested Book</th><th>Priority</th><th>Action</th></tr>
+            <div class="panel-heading-row"><div><h2>Prioritized Waiting Queue</h2><p class="table-subtitle">Faculty requests appear first. Within each category, earlier requests keep their position.</p></div><span class="count-pill">${prioritized.length} requests</span></div>
+            <div class="queue-table-scroll">
+            <table class="queue-table">
+                <tr><th>Queue Position</th><th>Borrower</th><th>Requested Book</th><th>Borrower Category</th><th>Action</th></tr>
                 ${prioritized.map(function (item, index) {
                     var badgeClass = item.priority === "Faculty" ? "faculty-badge" : "regular-badge";
                     return `<tr>
-                    <td><strong>#${index + 1}</strong></td>
+                    <td><span class="queue-position">${index === 0 ? "NEXT UP" : "#" + (index + 1)}</span></td>
                     <td>${item.name}</td>
                     <td>${item.book}</td>
-                    <td><span class="status ${badgeClass}">${item.priority}</span></td>
+                    <td><span class="status ${badgeClass}">${item.priority === "Faculty" ? "Faculty" : "Regular Student"}</span></td>
                     <td><button class="small-button remove-queue" data-order="${item.addedOrder}">Remove</button></td>
                     </tr>`;
                 }).join("") || `<tr><td colspan="5" class="muted">No borrowers on the waiting list.</td></tr>`}
             </table>
+            </div>
         </div>
     `; 
 
@@ -1010,4 +1160,3 @@ if (localStorage.getItem("isLoggedIn") === "true") {
     document.getElementById("appPage").classList.remove("hidden");
     openPage(localStorage.getItem("lastPage") || "dashboard");
 }
-
